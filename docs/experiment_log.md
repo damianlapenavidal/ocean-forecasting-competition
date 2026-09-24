@@ -1,22 +1,29 @@
 # **Experiment: Persistence Baseline**
 
 ### **Git commit**
-##### []
+
+##### e9ea505a802dba48725ae5f03caf7b1d81ad47c3
 
 ### **Configuration**
+
 ##### configs/baseline.yaml
 
 ### **Data**
+
 ##### Training: data/train.npz
+
 ##### Validating: data/validation.npz
 
 ### **Metric**
+
 ##### Validation mean RMSE: 0.30749401450157166 ºC
 
 ### **Runtime**
+
 ##### Local OS, CPU, Python venv (`requirements.txt`): 48.1896 ms
 
 ### **Result**
+
 ##### configs/baseline.yaml
 
 ### **Conclusion**
