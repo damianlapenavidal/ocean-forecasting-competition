@@ -15,3 +15,6 @@ y: (728, 3, 12, 14) float32
 dates: 2022-01-01 through 2023-12-29
 scored cells: 143
 input mean and std: 27.516226 2.4980578
+
+Part 5:
+Persistence is a metric that displays the error/difference in value between a base case and any example we're analyzing. In our case, it quantifies the change in SST between the lead input day and any target day.
