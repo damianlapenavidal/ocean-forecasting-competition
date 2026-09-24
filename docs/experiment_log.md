@@ -24,7 +24,7 @@
 
 ### **Result**
 
-##### configs/baseline.yaml
+##### 0.31030 (Kaggle)
 
 ### **Conclusion**
 
