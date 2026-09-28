@@ -40,3 +40,9 @@ __pycache__/
 Thumbs.db
 .vscode/
 .idea/
+
+# MLflow files
+mlruns/
+mlruns.dev/
+mlflow.db
+mlartifacts/
