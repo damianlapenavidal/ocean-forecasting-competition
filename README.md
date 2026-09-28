@@ -70,6 +70,32 @@ python submission/make_submission.py \
 
 The training script calculates normalization statistics from training inputs only, reports validation RMSE after each epoch, and saves the best checkpoint. The official metric ignores masked land cells.
 
+## Experiment tracking with MLflow
+
+`src/train.py` logs every run to an MLflow tracking server at `http://127.0.0.1:5000`, under the experiment `ocean-forecasting-competition`. The server must be running before you train, including the baseline, or the script will fail to connect.
+
+Start the server in a separate terminal from the repository root (with the virtual environment activated):
+
+```bash
+mlflow server --backend-store-uri sqlite:///mlflow.db --host 127.0.0.1 --port 5000
+```
+
+Leave it running, then train as usual in another terminal:
+
+```bash
+python -m src.train --config configs/small_cnn.yaml
+```
+
+Open [http://127.0.0.1:5000](http://127.0.0.1:5000) in a browser to view results. For each learned-model run, MLflow records:
+
+- Parameters: every value in the YAML config (nested keys are flattened, e.g. `model.hidden_channels`), the runtime device, and the best epoch
+- Metrics: `training_rmse_c` and `validation_mean_rmse_c` per epoch, plus `best_validation_mean_rmse_c`
+- Artifacts: the best checkpoint (`checkpoints/`) and `history.json` / `metrics.json` (`results/`)
+
+To compare experiments, select several runs in the experiment table and click **Compare**. Sort by `best_validation_mean_rmse_c` to find the strongest model, and always check it against the persistence baseline score.
+
+Run data is stored locally in `mlflow.db` and artifacts in `mlartifacts/`. Both are ignored by Git, so each teammate has their own tracking history. Record important results in `docs/experiment_log.md` so the team can see them. Stop the server with `Ctrl+C`.
+
 ## Project map
 
 - `src/dataset.py`: validates and loads prepared arrays
