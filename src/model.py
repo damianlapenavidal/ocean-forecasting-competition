@@ -34,4 +34,24 @@ def build_model(model_type: str, *, hidden_channels=32, input_mean=0.0, input_st
     if model_type == "persistence": return PersistenceModel()
     if model_type == "small_cnn":
         return SmallCNN(hidden_channels=hidden_channels, input_mean=input_mean, input_std=input_std)
+    if model_type == "lstm":
+        return LSTMModel(hidden_size=hidden_channels, input_mean=input_mean, input_std=input_std)
     raise ValueError(f"Unknown model type: {model_type}")
+
+class LSTMModel(nn.Module):
+    """LSTM over flattened daily maps that predicts corrections to persistence."""
+    def __init__(self, hidden_size=32, forecast_days=3, grid_shape=(12, 14), input_mean=0.0, input_std=1.0):
+        super().__init__()
+        if input_std <= 0: raise ValueError("input_std must be positive")
+        self.forecast_days, self.grid_shape = forecast_days, grid_shape
+        cells = grid_shape[0] * grid_shape[1]
+        self.register_buffer("input_mean", torch.tensor(float(input_mean)))
+        self.register_buffer("input_std", torch.tensor(float(input_std)))
+        self.lstm = nn.LSTM(input_size=cells, hidden_size=hidden_size, batch_first=True)
+        self.readout = nn.Linear(hidden_size, forecast_days * cells)
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        sequence = ((x - self.input_mean) / self.input_std).flatten(start_dim=2)   # (batch, 14, 168)
+        _, (final_hidden, _) = self.lstm(sequence)                                  # final_hidden[-1]: (batch, hidden_size)
+        correction = self.readout(final_hidden[-1]).reshape(x.shape[0], self.forecast_days, *self.grid_shape) * self.input_std
+        persistence = x[:, -1:, :, :].repeat(1, self.forecast_days, 1, 1)
+        return persistence + correction                                             # (batch, 3, 12, 14) in Celsius
