@@ -30,14 +30,6 @@ class SmallCNN(nn.Module):
         persistence = x[:, -1:, :, :].repeat(1, self.forecast_days, 1, 1)
         return persistence + correction
 
-def build_model(model_type: str, *, hidden_channels=32, input_mean=0.0, input_std=1.0) -> nn.Module:
-    if model_type == "persistence": return PersistenceModel()
-    if model_type == "small_cnn":
-        return SmallCNN(hidden_channels=hidden_channels, input_mean=input_mean, input_std=input_std)
-    if model_type == "lstm":
-        return LSTMModel(hidden_size=hidden_channels, input_mean=input_mean, input_std=input_std)
-    raise ValueError(f"Unknown model type: {model_type}")
-
 class LSTMModel(nn.Module):
     """LSTM over flattened daily maps that predicts corrections to persistence."""
     def __init__(self, hidden_size=32, forecast_days=3, grid_shape=(12, 14), input_mean=0.0, input_std=1.0):
@@ -54,4 +46,44 @@ class LSTMModel(nn.Module):
         _, (final_hidden, _) = self.lstm(sequence)                                  # final_hidden[-1]: (batch, hidden_size)
         correction = self.readout(final_hidden[-1]).reshape(x.shape[0], self.forecast_days, *self.grid_shape) * self.input_std
         persistence = x[:, -1:, :, :].repeat(1, self.forecast_days, 1, 1)
-        return persistence + correction                                             # (batch, 3, 12, 14) in Celsius
+        return persistence + correction   
+        
+class LSTM_CNN(nn.Module):
+    def __init__(self, hidden_size=32, num_layers=1, forecast_days=3, grid_shape=(12,14), input_mean=0.0, input_std=1.0):
+        super(LSTM_CNN, self).__init__()
+        if input_std <= 0: raise ValueError("input_std must be positive")
+        self.forecast_days, self.grid_shape = forecast_days, grid_shape
+        cells = grid_shape[0] * grid_shape[1]
+        self.register_buffer("input_mean", torch.tensor(float(input_mean)))
+        self.register_buffer("input_std", torch.tensor(float(input_std)))
+        self.lstm = nn.LSTM(input_size=cells, hidden_size=hidden_size, num_layers=num_layers, batch_first=True)
+        self.cnn = nn.Sequential(
+            nn.Conv1d(in_channels=hidden_size, out_channels=64, kernel_size=3, stride=1, padding=1),
+            nn.ReLU(),
+            nn.MaxPool1d(kernel_size=2, stride=2),
+            nn.Conv1d(in_channels=64, out_channels=128, kernel_size=3, stride=1, padding=1),
+            nn.ReLU(),
+            nn.MaxPool1d(kernel_size=2, stride=2),
+            #flatten
+            nn.Flatten(),
+            nn.LazyLinear(out_features=256),
+            nn.ReLU(),
+            nn.Linear(in_features=256, out_features=forecast_days * cells)
+        )
+
+    def forward(self, x):
+        out, _ = self.lstm(((x - self.input_mean) / self.input_std).flatten(start_dim=2))
+        out = out.permute(0, 2, 1)
+        out = self.cnn(out)
+        out = out.reshape(x.shape[0], self.forecast_days, *self.grid_shape)
+        return x[:, -1:, :, :] + out * self.input_std
+
+def build_model(model_type: str, *, hidden_channels=32, input_mean=0.0, input_std=1.0) -> nn.Module:
+    if model_type == "persistence": return PersistenceModel()
+    if model_type == "small_cnn":
+        return SmallCNN(hidden_channels=hidden_channels, input_mean=input_mean, input_std=input_std)
+    if model_type == "lstm":
+        return LSTMModel(hidden_size=hidden_channels, input_mean=input_mean, input_std=input_std)
+    if model_type == "cnn-lstm":
+        return LSTM_CNN(hidden_size=hidden_channels, input_mean=input_mean, input_std=input_std)
+    raise ValueError(f"Unknown model type: {model_type}")
