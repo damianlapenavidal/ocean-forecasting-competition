@@ -36,8 +36,9 @@ A learned model must be compared with the persistence baseline because low train
 Persistence error grows with lead time and peaks in winter, so we will test a residual model that predicts a correction to the last observed SST, with separate outputs (or month features) for each forecast day.
 ```
 
-
 ---
+
+
 
 # **Experiment: Small CNN**
 
@@ -77,8 +78,47 @@ The small CNN slightly outperforms the persistence baseline. Although CNNs are e
 The next models to evaluate are an LSTM, which captures temporal dependencies, and a CNN-LSTM, which combines spatial feature extraction with temporal modeling.
 ```
 
+---
+
+
+
+# **Experiment: LSTM**
+
+### **Git commit**
+
+##### a153ef594b91d2abf339206ba3ccbbd8df763122
+
+### **Configuration**
+
+##### configs/lstm.yaml
+
+### **Data**
+
+##### Training: data/train.npz
+
+##### Validating: data/validation.npz
+
+### **Metric**
+
+##### Validation mean RMSE: 0.30327239632606506 ºC
+
+### **Runtime**
+
+##### CPU
+
+### **Result**
+
+##### **0.29739** (Kaggle)
+
+### **Conclusion**
+
+```
+Tuning each hyperparameter made small differences while training the model. However, the forward pass will need to undergo renovations more than specific parameters for a more reliable model. This may include implementing features such as gridsearch, or combining the LSTM with a convolutional neural network.
+```
 
 ---
+
+
 
 # **Experiment: CNN-LSTM**
 
