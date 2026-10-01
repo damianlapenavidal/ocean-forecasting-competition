@@ -40,15 +40,15 @@ Persistence error grows with lead time and peaks in winter, so we will test a re
 
 ---
 
-# **Experiment: Small CNN**
+# **Experiment: CNN-LSTM**
 
 ### **Git commit**
 
-##### 3291599986cdeef52f060313017ff38c350d711e
+##### 688a2fff0af105c23bc46993a44c3e1984ad7f0a
 
 ### **Configuration**
 
-##### configs/small_cnn.yaml
+##### configs/cnn_lstm.yaml
 
 ### **Data**
 
@@ -58,7 +58,7 @@ Persistence error grows with lead time and peaks in winter, so we will test a re
 
 ### **Metric**
 
-##### Validation mean RMSE: 0.30123022198677063 ºC
+##### Validation mean RMSE: 0.2956300377845764 ºC
 
 ### **Runtime**
 
@@ -66,15 +66,14 @@ Persistence error grows with lead time and peaks in winter, so we will test a re
 
 ### **Result**
 
-##### **0.30642** (Kaggle)
+##### **0.29831** (Kaggle)
 
 ### **Conclusion**
 
 ```
-The small CNN model was primarily used to verify that the training, validation, and submission pipeline was working correctly before moving on to the LSTM and CNN-LSTM models.
+The CNN-LSTM model is the second model we have tried and it performed marginally better with the small-cnn having an RMSE of 0.30642 and the new CNN-LSTM having an RMSE of 0.29831. 
 
-The small CNN slightly outperforms the persistence baseline. Although CNNs are effective at capturing spatial patterns, this simple architecture does not explicitly model temporal dependencies, which are important for weather forecasting.
+Tuning the model made no improvement to its performance as of yet and the next progression in testing would be to use a grid search to automate parameter testing.
 
-The next models to evaluate are an LSTM, which captures temporal dependencies, and a CNN-LSTM, which combines spatial feature extraction with temporal modeling.
 ```
 
