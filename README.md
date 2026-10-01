@@ -53,6 +53,8 @@ python -m src.predict --input data/test_inputs.npz --output outputs/test_predict
 python submission/make_submission.py --predictions outputs/test_predictions.npz --output outputs/submission.csv
 ```
 
+
+
 ## First learned model
 
 The small CNN treats the 14 input days as channels and predicts a correction to persistence. It is intentionally compact for the small spatial grid. It provides a complete training, validation, checkpoint, and prediction example.
@@ -83,7 +85,9 @@ mlflow server --backend-store-uri sqlite:///mlflow.db --host 127.0.0.1 --port 50
 Leave it running, then train as usual in another terminal:
 
 ```bash
-python -m src.train --config configs/small_cnn.yaml
+python -m src.train --config configs/[config_name.yaml]
+OR
+python -m src.train --config configs/[config_name.yaml]
 ```
 
 Open [http://127.0.0.1:5000](http://127.0.0.1:5000) in a browser to view results. For each learned-model run, MLflow records:
@@ -107,6 +111,8 @@ Run data is stored locally in `mlflow.db` and artifacts in `mlartifacts/`. Both 
 - `notebooks/competition_quickstart.ipynb`: Colab setup path
 - `submission/make_submission.py`: prediction-to-CSV conversion
 - `scripts/train_unity.sh`: optional Slurm example
+
+
 
 ## Team workflow
 
