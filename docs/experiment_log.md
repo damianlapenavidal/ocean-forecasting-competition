@@ -37,6 +37,46 @@ Persistence error grows with lead time and peaks in winter, so we will test a re
 ```
 
 
+---
+
+# **Experiment: Small CNN**
+
+### **Git commit**
+
+##### 3291599986cdeef52f060313017ff38c350d711e
+
+### **Configuration**
+
+##### configs/small_cnn.yaml
+
+### **Data**
+
+##### Training: data/train.npz
+
+##### Validating: data/validation.npz
+
+### **Metric**
+
+##### Validation mean RMSE: 0.30123022198677063 ºC
+
+### **Runtime**
+
+##### CPU
+
+### **Result**
+
+##### **0.30642** (Kaggle)
+
+### **Conclusion**
+
+```
+The small CNN model was primarily used to verify that the training, validation, and submission pipeline was working correctly before moving on to the LSTM and CNN-LSTM models.
+
+The small CNN slightly outperforms the persistence baseline. Although CNNs are effective at capturing spatial patterns, this simple architecture does not explicitly model temporal dependencies, which are important for weather forecasting.
+
+The next models to evaluate are an LSTM, which captures temporal dependencies, and a CNN-LSTM, which combines spatial feature extraction with temporal modeling.
+```
+
 
 ---
 
