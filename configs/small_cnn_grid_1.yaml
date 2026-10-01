@@ -1,0 +1,17 @@
+data:
+  train_file: data/train.npz
+  validation_file: data/validation.npz
+model:
+  type: small_cnn
+  hidden_channels:
+output_dir: outputs/small_cnn_grid
+num_workers: 0
+epochs: 50
+device: auto
+seed: 444
+
+grid_search:          # 2 x 2 x 2 x 2 = 16 trials
+  learning_rate: [0.001, 0.0003]
+  batch_size: [32, 64]
+  hidden_channels: [32, 64]
+  weight_decay: [0.000001, 0.00001]
