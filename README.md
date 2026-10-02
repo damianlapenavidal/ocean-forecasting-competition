@@ -72,6 +72,17 @@ python submission/make_submission.py \
 
 The training script calculates normalization statistics from training inputs only, reports validation RMSE after each epoch, and saves the best checkpoint. The official metric ignores masked land cells.
 
+## Device options
+
+```
+device: auto   # MPS on your M2, else CPU
+device: mps    # force MPS
+device: cpu    # force CPU
+device: cuda   # force CUDA (fails on Mac)
+```
+
+
+
 ## Experiment tracking with MLflow
 
 `src/train.py` logs every run to an MLflow tracking server at `http://127.0.0.1:5000`, under the experiment `ocean-forecasting-competition`. The server must be running before you train, including the baseline, or the script will fail to connect.
@@ -85,8 +96,6 @@ mlflow server --backend-store-uri sqlite:///mlflow.db --host 127.0.0.1 --port 50
 Leave it running, then train as usual in another terminal:
 
 ```bash
-python -m src.train --config configs/[config_name.yaml]
-OR
 python -m src.train --config configs/[config_name.yaml]
 ```
 
