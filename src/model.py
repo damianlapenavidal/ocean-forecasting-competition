@@ -78,7 +78,65 @@ class LSTM_CNN(nn.Module):
         out = out.reshape(x.shape[0], self.forecast_days, *self.grid_shape)
         return x[:, -1:, :, :] + out * self.input_std
 
-def build_model(model_type: str, *, hidden_channels=32, input_mean=0.0, input_std=1.0) -> nn.Module:
+class CausalConv1d(nn.Module):
+    def __init__(self, in_ch, out_ch, kernel_size, dilation):
+        super().__init__()
+        self.conv = nn.Conv1d(in_channels=in_ch, out_channels=out_ch, kernel_size=kernel_size, padding = 0, dilation=dilation)
+        self.left_pad = dilation * (kernel_size - 1)
+    def forward(self, x):
+        x_padded = torch.nn.functional.pad(x, (self.left_pad, 0))   # pad the past side only, so no day sees later days
+        return self.conv(x_padded)
+    
+class TemporalBlock(nn.Module):
+    def __init__(self, in_channels, out_channels, kernel_size, dilation, dropout):
+        super().__init__()
+        self.main_path = nn.Sequential(CausalConv1d(in_channels, out_channels, kernel_size, dilation), 
+                                    nn.ReLU(),
+                                    nn.Dropout(dropout),)
+        self.shortcut = (nn.Identity() if in_channels == out_channels
+                         else nn.Conv1d(in_channels, out_channels, kernel_size=1))
+    def forward(self, x):
+        main_path = self.main_path(x)
+        shortcut = self.shortcut(x)
+        return main_path + shortcut
+        
+class TCNModel(nn.Module):
+    """Temporal convolutional network over flattened daily maps that predicts corrections to persistence."""
+    def __init__(self, grid_shape=(12, 14), hidden_channels=32, forecast_days=3, kernel_size=3, dilations=(1, 2, 4), dropout=0.1, input_mean=0.0, input_std=1.0):
+        super(TCNModel, self).__init__()
+        if input_std <= 0: raise ValueError("input_std must be positive")
+        self.grid_shape = grid_shape
+        self.hidden_channels = hidden_channels
+        self.forecast_days = forecast_days
+        self.kernel_size = kernel_size
+        self.dilations = dilations
+        self.dropout = dropout
+        self.register_buffer("input_mean", torch.tensor(float(input_mean)))
+        self.register_buffer("input_std", torch.tensor(float(input_std)))
+
+        cells_per_map = self.grid_shape[0] * self.grid_shape[1] #168
+        blocks = []
+        in_channels = cells_per_map
+
+        for dilation in self.dilations:
+            blocks.append(
+                TemporalBlock(in_channels, hidden_channels, kernel_size, dilation, dropout
+                )
+            )
+            in_channels = hidden_channels
+
+        self.network = nn.Sequential(*blocks)
+        self.readout = nn.Linear(hidden_channels, forecast_days * cells_per_map,) #32 --> 504
+    def forward(self, x):
+        sequence = ((x - self.input_mean)/(self.input_std)).flatten(start_dim=2)   # (batch, 14, 168)
+        sequence = sequence.permute(0, 2, 1)                                        # (batch, 168, 14): Conv1d expects (batch, channels, time)
+        features = self.network(sequence)                                           # (batch, hidden_channels, 14)
+        summary = features[:, :, -1]                                                # last day: (batch, hidden_channels)
+        correction = self.readout(summary).reshape(x.shape[0], self.forecast_days, *self.grid_shape) * self.input_std
+        persistence = x[:, -1:, :, :].repeat(1, self.forecast_days, 1, 1)
+        return persistence + correction                                             # (batch, 3, 12, 14) in Celsius
+
+def build_model(model_type: str, *, hidden_channels=32, input_mean=0.0, input_std=1.0, kernel_size=3, dilations=(1, 2, 4), dropout=0.1) -> nn.Module:
     if model_type == "persistence": return PersistenceModel()
     if model_type == "small_cnn":
         return SmallCNN(hidden_channels=hidden_channels, input_mean=input_mean, input_std=input_std)
@@ -86,4 +144,6 @@ def build_model(model_type: str, *, hidden_channels=32, input_mean=0.0, input_st
         return LSTMModel(hidden_size=hidden_channels, input_mean=input_mean, input_std=input_std)
     if model_type == "cnn-lstm":
         return LSTM_CNN(hidden_size=hidden_channels, input_mean=input_mean, input_std=input_std)
+    if model_type == "tcn":
+        return TCNModel(grid_shape=(12,14), hidden_channels=hidden_channels, kernel_size=kernel_size, dilations=tuple(dilations), dropout=dropout, input_mean=input_mean, input_std=input_std)
     raise ValueError(f"Unknown model type: {model_type}")
