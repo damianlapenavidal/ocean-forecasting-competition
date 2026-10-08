@@ -157,3 +157,41 @@ Tuning the model made no improvement to its performance as of yet and the next p
 
 ```
 
+
+
+# **Experiment: TCN**
+
+### **Git commit**
+
+##### 5efe8c65c60a7e8516378d13745e0099e9eace47
+
+### **Configuration**
+
+##### configs/tcn-best.yaml
+
+### **Data**
+
+##### Training: data/train.npz
+
+##### Validating: data/validation.npz
+
+### **Metric**
+
+##### Validation mean RMSE: 0.2777 ºC
+
+### **Runtime**
+
+##### CPU
+
+### **Result**
+
+##### **0.28150** (Kaggle)
+
+### **Conclusion**
+
+```
+The TCN model performed very well in this data set. The properties of TCNs allowed us to train and validate the temporal and spatial features of the data. This way, most of the data was absorbed and learned by the model finding patterns in all dimensions. This TCN model beat persistence and also the LSTM and CNN-LSTM models we had previously worked on.
+
+Hyperparameter tuning was worthwhile, and learning rate mattered most. With Adam, large learning rates performed poorly (0.1 diverged at 0.4528 ºC; 0.01 reached only 0.3029 ºC), while 0.0003 and 0.0001 gave the best results.
+
+```
