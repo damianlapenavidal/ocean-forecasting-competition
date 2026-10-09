@@ -5,18 +5,16 @@ import numpy as np
 import torch
 from torch.utils.data import DataLoader
 from src.dataset import SSTDataset
-from src.model import build_model
+from src.model import build_model, build_model_from_config
+from src.train import choose_device
 
 def main():
     p = argparse.ArgumentParser(); p.add_argument("--input", default="data/test_inputs.npz"); p.add_argument("--output", default="outputs/test_predictions.npz")
-    p.add_argument("--model", default="persistence"); p.add_argument("--checkpoint"); p.add_argument("--batch-size", type=int, default=64); p.add_argument("--device", default="auto", choices=["auto", "cpu", "cuda"]); args = p.parse_args()
-    device_name = "cuda" if args.device == "auto" and torch.cuda.is_available() else args.device
-    if device_name == "auto": device_name = "cpu"
-    if device_name == "cuda" and not torch.cuda.is_available(): raise RuntimeError("CUDA was requested, but no CUDA GPU is available")
-    device = torch.device(device_name); dataset = SSTDataset(args.input, require_targets=False); loader = DataLoader(dataset, batch_size=args.batch_size, shuffle=False)
+    p.add_argument("--model", default="persistence"); p.add_argument("--checkpoint"); p.add_argument("--batch-size", type=int, default=64); p.add_argument("--device", default="auto", choices=["auto", "cpu", "cuda", "mps"]); args = p.parse_args()
+    device = choose_device(args.device); dataset = SSTDataset(args.input, require_targets=False); loader = DataLoader(dataset, batch_size=args.batch_size, shuffle=False)
     if args.checkpoint:
         checkpoint = torch.load(args.checkpoint, map_location=device, weights_only=False); model_type = checkpoint["model_type"]; model_cfg = checkpoint.get("model_config", {})
-        model = build_model(model_type, hidden_channels=int(model_cfg.get("hidden_channels", 32)), input_mean=float(checkpoint["input_mean"]), input_std=float(checkpoint["input_std"]))
+        model = build_model_from_config(model_type, model_cfg, input_mean=float(checkpoint["input_mean"]), input_std=float(checkpoint["input_std"]))
         model.load_state_dict(checkpoint["model_state_dict"])
     else:
         model_type = args.model
