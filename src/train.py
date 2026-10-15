@@ -13,7 +13,12 @@ import yaml
 from torch.utils.data import DataLoader
 from src.dataset import SSTDataset
 from src.evaluate import rmse
-from src.model import build_model
+from src.model import build_model, build_model_from_config
+
+# Grid keys that belong in the config's `model:` section rather than at the top level.
+# When you add a model parameter (e.g. nhead), add it here AND to build_model_from_config.
+MODEL_KEYS = {"hidden_channels", "kernel_size", "dilations", "dropout"}
+
 
 
 def flatten_dict(d, parent_key="", sep="."):
@@ -51,10 +56,11 @@ def expand_grid(config):
         # fresh copy so trials never share settings
         trial_config = copy.deepcopy(config)
         for name, value in zip(names, values):
-            if name == "hidden_channels":
-                trial_config["model"]["hidden_channels"] = value
+            if name in MODEL_KEYS:
+                trial_config["model"][name] = value
             else:
                 trial_config[name] = value
+
         trial_config["output_dir"] = str(
             grid_dir / f"trial_{number:02d}")  # own folder per trial
         # MLflow name, e.g. small_cnn_grid_2/trial7
@@ -112,8 +118,8 @@ def run_training(config, run_name):
         if not np.array_equal(training.mask, validation.mask):
             raise ValueError("Training and validation masks do not match")
         mean, std = training.input_statistics()
-        model = build_model(model_type, hidden_channels=int(model_cfg.get(
-            "hidden_channels", 32)), input_mean=mean, input_std=std).to(device)
+        model = build_model_from_config(
+            model_type, model_cfg, input_mean=mean, input_std=std).to(device)
         training_loader = DataLoader(
             training, batch_size=batch_size, shuffle=True, num_workers=int(config.get("num_workers", 0)))
         optimizer = torch.optim.Adam(model.parameters(), lr=float(config.get(

@@ -147,3 +147,14 @@ def build_model(model_type: str, *, hidden_channels=32, input_mean=0.0, input_st
     if model_type == "tcn":
         return TCNModel(grid_shape=(12,14), hidden_channels=hidden_channels, kernel_size=kernel_size, dilations=tuple(dilations), dropout=dropout, input_mean=input_mean, input_std=input_std)
     raise ValueError(f"Unknown model type: {model_type}")
+
+def build_model_from_config(model_type: str, model_cfg: dict, *, input_mean=0.0, input_std=1.0) -> nn.Module:
+    """Build a model from the `model:` section of a config (or a checkpoint's model_config)."""
+    return build_model(
+        model_type,
+        hidden_channels=int(model_cfg.get("hidden_channels", 32)),
+        kernel_size=int(model_cfg.get("kernel_size", 3)),
+        dilations=tuple(int(d) for d in model_cfg.get("dilations", (1, 2, 4))),
+        dropout=float(model_cfg.get("dropout", 0.1)),
+        input_mean=input_mean, input_std=input_std,
+    )

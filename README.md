@@ -112,7 +112,7 @@ Run data is stored locally in `mlflow.db` and artifacts in `mlartifacts/`. Both 
 ## Project map
 
 - `src/dataset.py`: validates and loads prepared arrays
-- `src/model.py`: persistence and small CNN models
+- `src/model.py`: persistence, small CNN, LSTM, CNN-LSTM and TCN models, plus `build_model` / `build_model_from_config`
 - `src/evaluate.py`: official masked RMSE
 - `src/train.py`: baseline evaluation and learned-model training
 - `src/predict.py`: persistence or checkpoint-based test predictions
@@ -121,7 +121,11 @@ Run data is stored locally in `mlflow.db` and artifacts in `mlartifacts/`. Both 
 - `submission/make_submission.py`: prediction-to-CSV conversion
 - `scripts/train_unity.sh`: optional Slurm example
 
+### Adding a new model
 
+1. Add the model class to `src/model.py` and register its `type` name in `build_model`.
+2. Add any new constructor parameters (e.g. `nhead`, `num_layers`) to both `build_model` and `build_model_from_config`, so training and `predict.py` rebuild the same architecture from the checkpoint's `model_config`.
+3. Add those parameter names to `MODEL_KEYS` in `src/train.py`, so `grid_search` puts them under `model:` instead of the config top level.
 
 ## Team workflow
 
