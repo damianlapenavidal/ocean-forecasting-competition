@@ -2,6 +2,7 @@
 from __future__ import annotations
 import torch
 from torch import nn
+import math
 
 class PersistenceModel(nn.Module):
     """Repeat the most recently observed SST map for each forecast day."""
@@ -126,9 +127,9 @@ class TCNModel(nn.Module):
             in_channels = hidden_channels
 
         self.network = nn.Sequential(*blocks)
-        self.readout = nn.Linear(hidden_channels, forecast_days * cells_per_map,) #32 --> 504
+        self.readout = nn.Linear(hidden_channels, forecast_days * cells_per_map,)   #32 --> 504
     def forward(self, x):
-        sequence = ((x - self.input_mean)/(self.input_std)).flatten(start_dim=2)   # (batch, 14, 168)
+        sequence = ((x - self.input_mean)/(self.input_std)).flatten(start_dim=2)    # (batch, 14, 168)
         sequence = sequence.permute(0, 2, 1)                                        # (batch, 168, 14): Conv1d expects (batch, channels, time)
         features = self.network(sequence)                                           # (batch, hidden_channels, 14)
         summary = features[:, :, -1]                                                # last day: (batch, hidden_channels)
@@ -136,7 +137,51 @@ class TCNModel(nn.Module):
         persistence = x[:, -1:, :, :].repeat(1, self.forecast_days, 1, 1)
         return persistence + correction                                             # (batch, 3, 12, 14) in Celsius
 
-def build_model(model_type: str, *, hidden_channels=32, input_mean=0.0, input_std=1.0, kernel_size=3, dilations=(1, 2, 4), dropout=0.1) -> nn.Module:
+class PositionalEncoding(nn.Module):
+    """Adds fixed sine/cosine waves so the encoder knows which day each token is (slides 10-12)."""
+    def __init__(self, d_model, max_len=14):
+        super().__init__()
+        position = torch.arange(max_len).unsqueeze(1)                                         # (14, 1)
+        div_term = torch.exp(torch.arange(0, d_model, 2) * (-math.log(10000.0) / d_model))    # (d_model/2,)
+        pe = torch.zeros(max_len, d_model)                                                    # (14, d_model)
+        pe[:, 0::2] = torch.sin(position * div_term)                                          # even features
+        pe[:, 1::2] = torch.cos(position * div_term)                                          # odd features
+        self.register_buffer("pe", pe)                                                        # saved with the model, not trained
+    def forward(self, x):                                                                     # x: (batch, 14, d_model)
+        return x + self.pe[: x.shape[1]]                                                      # broadcasts over batch
+
+class TransformerModel(nn.Module):
+    """Encoder-only Transformer over the 14 daily maps that predicts corrections to persistence."""
+    def __init__(self, grid_shape=(12, 14), hidden_channels=64, forecast_days=3, nhead=4, num_layers=2,
+                 dim_feedforward=128, dropout=0.1, input_mean=0.0, input_std=1.0):
+        super().__init__()
+        if input_std <= 0: raise ValueError("input_std must be positive")
+        if hidden_channels % nhead != 0: raise ValueError("hidden_channels (d_model) must be divisible by nhead")
+        self.grid_shape, self.forecast_days = grid_shape, forecast_days
+        cells = grid_shape[0] * grid_shape[1]                                                 # 168
+        self.register_buffer("input_mean", torch.tensor(float(input_mean)))
+        self.register_buffer("input_std", torch.tensor(float(input_std)))
+
+        self.input_proj = nn.Linear(cells, hidden_channels)                                   # token embedding: 168 -> d_model
+        self.positional_encoding = PositionalEncoding(hidden_channels)
+        layer = nn.TransformerEncoderLayer(d_model=hidden_channels, nhead=nhead, dim_feedforward=dim_feedforward,
+                                           dropout=dropout, batch_first=True, norm_first=True)
+        self.encoder = nn.TransformerEncoder(layer, num_layers=num_layers, norm=nn.LayerNorm(hidden_channels),
+                                             enable_nested_tensor=False)
+        self.readout = nn.Linear(hidden_channels, forecast_days * cells)                     # d_model -> 504
+        nn.init.zeros_(self.readout.weight); nn.init.zeros_(self.readout.bias)               # start exactly at persistence
+
+    def forward(self, x):
+        sequence = ((x - self.input_mean) / self.input_std).flatten(start_dim=2)             # (batch, 14, 168)
+        tokens = self.positional_encoding(self.input_proj(sequence))                         # (batch, 14, d_model)
+        encoded = self.encoder(tokens)                                                       # (batch, 14, d_model)
+        summary = encoded[:, -1, :]                                                          # day 14 token: (batch, d_model)
+        correction = self.readout(summary).reshape(x.shape[0], self.forecast_days, *self.grid_shape) * self.input_std
+        persistence = x[:, -1:, :, :].repeat(1, self.forecast_days, 1, 1)
+        return persistence + correction                                                      # (batch, 3, 12, 14)
+
+def build_model(model_type: str, *, hidden_channels=32, input_mean=0.0, input_std=1.0, kernel_size=3, dilations=(1, 2, 4), dropout=0.1,
+                nhead=4, num_layers=2, dim_feedforward=128) -> nn.Module:
     if model_type == "persistence": return PersistenceModel()
     if model_type == "small_cnn":
         return SmallCNN(hidden_channels=hidden_channels, input_mean=input_mean, input_std=input_std)
@@ -146,6 +191,9 @@ def build_model(model_type: str, *, hidden_channels=32, input_mean=0.0, input_st
         return LSTM_CNN(hidden_size=hidden_channels, input_mean=input_mean, input_std=input_std)
     if model_type == "tcn":
         return TCNModel(grid_shape=(12,14), hidden_channels=hidden_channels, kernel_size=kernel_size, dilations=tuple(dilations), dropout=dropout, input_mean=input_mean, input_std=input_std)
+    if model_type == "transformer":
+        return TransformerModel(grid_shape=(12, 14), hidden_channels=hidden_channels, nhead=nhead, num_layers=num_layers,
+                                dim_feedforward=dim_feedforward, dropout=dropout, input_mean=input_mean, input_std=input_std)
     raise ValueError(f"Unknown model type: {model_type}")
 
 def build_model_from_config(model_type: str, model_cfg: dict, *, input_mean=0.0, input_std=1.0) -> nn.Module:
@@ -156,5 +204,8 @@ def build_model_from_config(model_type: str, model_cfg: dict, *, input_mean=0.0,
         kernel_size=int(model_cfg.get("kernel_size", 3)),
         dilations=tuple(int(d) for d in model_cfg.get("dilations", (1, 2, 4))),
         dropout=float(model_cfg.get("dropout", 0.1)),
+        nhead=int(model_cfg.get("nhead", 4)),
+        num_layers=int(model_cfg.get("num_layers", 2)),
+        dim_feedforward=int(model_cfg.get("dim_feedforward", 128)),
         input_mean=input_mean, input_std=input_std,
     )

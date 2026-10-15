@@ -85,12 +85,12 @@ device: cuda   # force CUDA (fails on Mac)
 
 ## Experiment tracking with MLflow
 
-`src/train.py` logs every run to an MLflow tracking server at `http://127.0.0.1:5000`, under the experiment `ocean-forecasting-competition`. The server must be running before you train, including the baseline, or the script will fail to connect.
+`src/train.py` logs every run to an MLflow tracking server at `http://127.0.0.1:5001`, under the experiment `ocean-forecasting-competition`. The server must be running before you train, including the baseline, or the script will fail to connect.
 
 Start the server in a separate terminal from the repository root (with the virtual environment activated):
 
 ```bash
-mlflow server --backend-store-uri sqlite:///mlflow.db --host 127.0.0.1 --port 5000
+mlflow server --backend-store-uri sqlite:///mlflow.db --host 127.0.0.1 --port 5001
 ```
 
 Leave it running, then train as usual in another terminal:
@@ -99,7 +99,7 @@ Leave it running, then train as usual in another terminal:
 python -m src.train --config configs/[config_name.yaml]
 ```
 
-Open [http://127.0.0.1:5000](http://127.0.0.1:5000) in a browser to view results. For each learned-model run, MLflow records:
+Open [http://127.0.0.1:5001](http://127.0.0.1:5001) in a browser to view results. For each learned-model run, MLflow records:
 
 - Parameters: every value in the YAML config (nested keys are flattened, e.g. `model.hidden_channels`), the runtime device, and the best epoch
 - Metrics: `training_rmse_c` and `validation_mean_rmse_c` per epoch, plus `best_validation_mean_rmse_c`
@@ -121,11 +121,15 @@ Run data is stored locally in `mlflow.db` and artifacts in `mlartifacts/`. Both 
 - `submission/make_submission.py`: prediction-to-CSV conversion
 - `scripts/train_unity.sh`: optional Slurm example
 
+
+
 ### Adding a new model
 
 1. Add the model class to `src/model.py` and register its `type` name in `build_model`.
 2. Add any new constructor parameters (e.g. `nhead`, `num_layers`) to both `build_model` and `build_model_from_config`, so training and `predict.py` rebuild the same architecture from the checkpoint's `model_config`.
 3. Add those parameter names to `MODEL_KEYS` in `src/train.py`, so `grid_search` puts them under `model:` instead of the config top level.
+
+
 
 ## Team workflow
 

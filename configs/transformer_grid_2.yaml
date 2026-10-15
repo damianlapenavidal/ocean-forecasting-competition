@@ -1,0 +1,20 @@
+data:
+  train_file: data/train.npz
+  validation_file: data/validation.npz
+model:
+  type: transformer
+  num_layers: 1
+  nhead: 4
+  dim_feedforward: 128
+output_dir: outputs/transformer_grid
+epochs: 75
+num_workers: 0
+device: auto
+batch_size: 32
+learning_rate: 0.0001
+seed: 444
+
+grid_search:          # 2 x 3 x 3 = 18 trials
+  hidden_channels: [64, 96]
+  dropout: [0.1, 0.2, 0.3]
+  weight_decay: [0.00001, 0.0001, 0.001]

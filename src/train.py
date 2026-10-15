@@ -17,8 +17,7 @@ from src.model import build_model, build_model_from_config
 
 # Grid keys that belong in the config's `model:` section rather than at the top level.
 # When you add a model parameter (e.g. nhead), add it here AND to build_model_from_config.
-MODEL_KEYS = {"hidden_channels", "kernel_size", "dilations", "dropout"}
-
+MODEL_KEYS = {"hidden_channels", "kernel_size", "dilations", "dropout", "nhead", "num_layers", "dim_feedforward"}
 
 
 def flatten_dict(d, parent_key="", sep="."):
@@ -195,7 +194,7 @@ def main():
     with open(args.config, encoding="utf-8") as stream:
         config = yaml.safe_load(stream)
     mlflow.set_tracking_uri(os.environ.get(
-        "MLFLOW_TRACKING_URI", "http://127.0.0.1:5000"))
+        "MLFLOW_TRACKING_URI", "http://127.0.0.1:5001"))
     mlflow.set_experiment("ocean-forecasting-competition")
     model_type = config["model"]["type"]
 
