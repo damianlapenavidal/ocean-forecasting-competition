@@ -16,7 +16,15 @@ def main():
     device = torch.device(device_name); dataset = SSTDataset(args.input, require_targets=False); loader = DataLoader(dataset, batch_size=args.batch_size, shuffle=False)
     if args.checkpoint:
         checkpoint = torch.load(args.checkpoint, map_location=device, weights_only=False); model_type = checkpoint["model_type"]; model_cfg = checkpoint.get("model_config", {})
-        model = build_model(model_type, hidden_channels=int(model_cfg.get("hidden_channels", 32)), input_mean=float(checkpoint["input_mean"]), input_std=float(checkpoint["input_std"]))
+        model_options = {}
+        if model_type == "transformer":
+            model_options = {
+                "nhead": int(model_cfg.get("nhead", 4)),
+                "num_layers": int(model_cfg.get("num_layers", 2)),
+                "dim_feedforward": int(model_cfg.get("dim_feedforward", 128)),
+                "dropout": float(model_cfg.get("dropout", 0.1)),
+            }
+        model = build_model(model_type, hidden_channels=int(model_cfg.get("hidden_channels", 32)), input_mean=float(checkpoint["input_mean"]), input_std=float(checkpoint["input_std"]), **model_options)
         model.load_state_dict(checkpoint["model_state_dict"])
     else:
         model_type = args.model

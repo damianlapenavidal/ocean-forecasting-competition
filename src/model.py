@@ -2,6 +2,7 @@
 from __future__ import annotations
 import torch
 from torch import nn
+import math
 
 class PersistenceModel(nn.Module):
     """Repeat the most recently observed SST map for each forecast day."""
@@ -78,7 +79,59 @@ class LSTM_CNN(nn.Module):
         out = out.reshape(x.shape[0], self.forecast_days, *self.grid_shape)
         return x[:, -1:, :, :] + out * self.input_std
 
-def build_model(model_type: str, *, hidden_channels=32, input_mean=0.0, input_std=1.0) -> nn.Module:
+class PositionalEncoding(nn.Module):
+    """Add sine and cosine position values to the daily tokens."""
+    def __init__(self, hidden_channels, max_len=14):
+        super().__init__()
+        position = torch.arange(max_len, dtype=torch.float32).unsqueeze(1)
+        frequency = torch.exp(torch.arange(0, hidden_channels, 2, dtype=torch.float32) * (-math.log(10000.0) / hidden_channels))
+
+        encoding = torch.zeros(max_len, hidden_channels)
+        encoding[:, 0::2] = torch.sin(position * frequency)
+        encoding[:, 1::2] = torch.cos(position * frequency[:encoding[:, 1::2].shape[1]])
+        self.register_buffer("encoding", encoding.unsqueeze(0))                    # (1, 14, hidden_channels)
+
+    def forward(self, x):
+        return x + self.encoding[:, :x.shape[1], :]
+
+
+class TransformerModel(nn.Module):
+    """Transformer over flattened daily maps that predicts corrections to persistence."""
+    def __init__(self, grid_shape=(12, 14), hidden_channels=64, forecast_days=3, nhead=4, num_layers=2, dim_feedforward=128, dropout=0.1, input_mean=0.0, input_std=1.0):
+        super().__init__()
+        if input_std <= 0: raise ValueError("input_std must be positive")
+        if nhead <= 0 or hidden_channels <= 0 or hidden_channels % nhead != 0: raise ValueError("hidden_channels must be positive and divisible by nhead")
+        if num_layers < 1: raise ValueError("num_layers must be at least 1")
+        self.grid_shape = tuple(grid_shape)
+        self.hidden_channels = hidden_channels
+        self.forecast_days = forecast_days
+        self.register_buffer("input_mean", torch.tensor(float(input_mean)))
+        self.register_buffer("input_std", torch.tensor(float(input_std)))
+
+        cells_per_map = self.grid_shape[0] * self.grid_shape[1]                      # 168
+        self.input_projection = nn.Linear(cells_per_map, hidden_channels)
+        self.positional_encoding = PositionalEncoding(hidden_channels)
+
+        encoder_layer = nn.TransformerEncoderLayer(
+            d_model=hidden_channels, nhead=nhead, dim_feedforward=dim_feedforward,
+            dropout=dropout, batch_first=True,
+        )
+        self.encoder = nn.TransformerEncoder(encoder_layer, num_layers=num_layers)
+        self.readout = nn.Linear(hidden_channels, forecast_days * cells_per_map)    # 64 --> 504
+
+    def forward(self, x):
+        if x.ndim != 4 or x.shape[1] != 14 or tuple(x.shape[-2:]) != self.grid_shape:
+            raise ValueError(f"Expected x with shape (batch, 14, {self.grid_shape[0]}, {self.grid_shape[1]})")
+        sequence = ((x - self.input_mean) / self.input_std).flatten(start_dim=2)     # (batch, 14, 168)
+        tokens = self.input_projection(sequence)                                   # (batch, 14, hidden_channels)
+        tokens = self.positional_encoding(tokens)                                  # add day order
+        features = self.encoder(tokens)                                           # each day can attend to all 14 observed days
+        summary = features[:, -1, :]                                              # last day: (batch, hidden_channels)
+        correction = self.readout(summary).reshape(x.shape[0], self.forecast_days, *self.grid_shape) * self.input_std
+        persistence = x[:, -1:, :, :].repeat(1, self.forecast_days, 1, 1)
+        return persistence + correction                                           # (batch, 3, 12, 14) in Celsius
+
+def build_model(model_type: str, *, hidden_channels=32, input_mean=0.0, input_std=1.0, kernel_size=3, dilations=(1, 2, 4), dropout=0.1, nhead=4, num_layers=2, dim_feedforward=128) -> nn.Module:
     if model_type == "persistence": return PersistenceModel()
     if model_type == "small_cnn":
         return SmallCNN(hidden_channels=hidden_channels, input_mean=input_mean, input_std=input_std)
@@ -86,4 +139,10 @@ def build_model(model_type: str, *, hidden_channels=32, input_mean=0.0, input_st
         return LSTMModel(hidden_size=hidden_channels, input_mean=input_mean, input_std=input_std)
     if model_type == "cnn-lstm":
         return LSTM_CNN(hidden_size=hidden_channels, input_mean=input_mean, input_std=input_std)
+    if model_type == "tcn":
+        return TCNModel(grid_shape=(12,14), hidden_channels=hidden_channels, kernel_size=kernel_size, dilations=tuple(dilations), dropout=dropout, input_mean=input_mean, input_std=input_std)
+    if model_type == "pctcn":
+        return PCTCNModel(grid_shape=(12,14), hidden_channels=hidden_channels, kernel_size=kernel_size, dilations=tuple(dilations), dropout=dropout, input_mean=input_mean, input_std=input_std)
+    if model_type == "transformer":
+        return TransformerModel(grid_shape=(12,14), hidden_channels=hidden_channels, nhead=nhead, num_layers=num_layers, dim_feedforward=dim_feedforward, dropout=dropout, input_mean=input_mean, input_std=input_std)
     raise ValueError(f"Unknown model type: {model_type}")

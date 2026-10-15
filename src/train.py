@@ -112,8 +112,16 @@ def run_training(config, run_name):
         if not np.array_equal(training.mask, validation.mask):
             raise ValueError("Training and validation masks do not match")
         mean, std = training.input_statistics()
+        model_options = {}
+        if model_type == "transformer":
+            model_options = {
+                "nhead": int(model_cfg.get("nhead", 4)),
+                "num_layers": int(model_cfg.get("num_layers", 2)),
+                "dim_feedforward": int(model_cfg.get("dim_feedforward", 128)),
+                "dropout": float(model_cfg.get("dropout", 0.1)),
+            }
         model = build_model(model_type, hidden_channels=int(model_cfg.get(
-            "hidden_channels", 32)), input_mean=mean, input_std=std).to(device)
+            "hidden_channels", 32)), input_mean=mean, input_std=std, **model_options).to(device)
         training_loader = DataLoader(
             training, batch_size=batch_size, shuffle=True, num_workers=int(config.get("num_workers", 0)))
         optimizer = torch.optim.Adam(model.parameters(), lr=float(config.get(
