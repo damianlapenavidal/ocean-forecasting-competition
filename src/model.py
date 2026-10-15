@@ -1,5 +1,6 @@
 """Models used in the competition."""
 from __future__ import annotations
+import math
 import torch
 from torch import nn
 
@@ -136,6 +137,50 @@ class TCNModel(nn.Module):
         persistence = x[:, -1:, :, :].repeat(1, self.forecast_days, 1, 1)
         return persistence + correction                                             # (batch, 3, 12, 14) in Celsius
 
+# Positional Encoding for Transformer
+class PositionalEncoding(nn.Module):
+    def __init__(self, d_model, dropout=0.1, max_len=64):
+        super(PositionalEncoding, self).__init__()
+        self.dropout = nn.Dropout(p=dropout)
+
+        pe = torch.zeros(max_len, d_model)  # tensor to hold position values
+        position = torch.arange(0, max_len, dtype=torch.float).unsqueeze(1)  # tensor for position of each token
+        div_term = torch.exp(torch.arange(0, d_model, 2).float() * (-math.log(10000.0) / d_model))  # scaling for functions
+        pe[:, 0::2] = torch.sin(position * div_term)  # sin functions for even dimensions
+        pe[:, 1::2] = torch.cos(position * div_term)  # cosine functions for odd dimensions
+        pe = pe.unsqueeze(0)  # (1, max_len, d_model): batch first, to match the rest of the repo
+        self.register_buffer('pe', pe)  # store as part of model state but not a parameter
+
+    def forward(self, x):
+        x = x + self.pe[:, :x.size(1), :]  # add one position vector per day: x is (batch, days, d_model)
+        return self.dropout(x)  # add some dropout for regularization
+
+# Model definition using Transformer
+class TransformerModel(nn.Module):
+    """Transformer encoder over flattened daily maps that predicts corrections to persistence."""
+    def __init__(self, grid_shape=(12, 14), d_model=64, nhead=4, num_layers=4, forecast_days=3, input_mean=0.0, input_std=1.0, dropout=0.05):
+        super(TransformerModel, self).__init__()
+        self.grid_shape, self.forecast_days = grid_shape, forecast_days
+        cells_per_map = grid_shape[0] * grid_shape[1]  # 168
+        self.register_buffer("input_mean", torch.tensor(float(input_mean)))
+        self.register_buffer("input_std", torch.tensor(float(input_std)))
+
+        self.encoder = nn.Linear(cells_per_map, d_model)  # project each day's 168 values into the embedding space
+        self.pos_encoder = PositionalEncoding(d_model, dropout)  # add positional encoding
+        encoder_layers = nn.TransformerEncoderLayer(d_model, nhead, dim_feedforward=4 * d_model, dropout=dropout, batch_first=True)  # defining attention and FF network block
+        self.transformer_encoder = nn.TransformerEncoder(encoder_layers, num_layers)  # a stack of encoder blocks
+        self.output_layer = nn.Linear(d_model, forecast_days * cells_per_map)  # 3 corrections maps: d_model --> 504
+
+    def forward(self, x):
+        sequence = ((x - self.input_mean)/(self.input_std)).flatten(start_dim=2)  # (batch, 14, 168)
+        sequence = self.encoder(sequence)  # (batch, 14, d_model)
+        sequence = self.pos_encoder(sequence)
+        sequence = self.transformer_encoder(sequence)  # (batch, 14, d_model)
+        summary = sequence[:, -1, :]  # last day, which has attended to all 14 days: (batch, d_model)
+        correction = self.output_layer(summary).reshape(x.shape[0], self.forecast_days, *self.grid_shape) * self.input_std
+        persistence = x[:, -1:, :, :].repeat(1, self.forecast_days, 1, 1)
+        return persistence + correction  # (batch, 3, 12, 14) in Celsius
+
 def build_model(model_type: str, *, hidden_channels=32, input_mean=0.0, input_std=1.0, kernel_size=3, dilations=(1, 2, 4), dropout=0.1) -> nn.Module:
     if model_type == "persistence": return PersistenceModel()
     if model_type == "small_cnn":
@@ -146,4 +191,6 @@ def build_model(model_type: str, *, hidden_channels=32, input_mean=0.0, input_st
         return LSTM_CNN(hidden_size=hidden_channels, input_mean=input_mean, input_std=input_std)
     if model_type == "tcn":
         return TCNModel(grid_shape=(12,14), hidden_channels=hidden_channels, kernel_size=kernel_size, dilations=tuple(dilations), dropout=dropout, input_mean=input_mean, input_std=input_std)
+    if model_type == "transformer":
+        return TransformerModel(d_model=hidden_channels, input_mean=input_mean, input_std=input_std)
     raise ValueError(f"Unknown model type: {model_type}")
