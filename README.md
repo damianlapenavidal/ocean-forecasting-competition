@@ -59,6 +59,7 @@ python submission/make_submission.py --predictions outputs/test_predictions.npz 
 
 The small CNN treats the 14 input days as channels and predicts a correction to persistence. It is intentionally compact for the small spatial grid. It provides a complete training, validation, checkpoint, and prediction example.
 
+Mac
 ```bash
 python -m src.train --config configs/small_cnn.yaml
 python -m src.predict \
@@ -67,6 +68,17 @@ python -m src.predict \
   --output outputs/small_cnn_test_predictions.npz
 python submission/make_submission.py \
   --predictions outputs/small_cnn_test_predictions.npz \
+  --output outputs/small_cnn_submission.csv
+```
+Windows
+```bash (windows version)
+python -m src.train --config configs/small_cnn.yaml
+python -m src.predict `
+  --input data/test_inputs.npz `
+  --checkpoint outputs/small_cnn/best_model.pt `
+  --output outputs/small_cnn_test_predictions.npz
+python submission/make_submission.py `
+  --predictions outputs/small_cnn_test_predictions.npz `
   --output outputs/small_cnn_submission.csv
 ```
 

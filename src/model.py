@@ -136,6 +136,44 @@ class TCNModel(nn.Module):
         persistence = x[:, -1:, :, :].repeat(1, self.forecast_days, 1, 1)
         return persistence + correction                                             # (batch, 3, 12, 14) in Celsius
 
+class PCTCNModel(nn.Module):
+    """Shared per-cell temporal convolutional network that predicts corrections to persistence."""
+    def __init__(self, grid_shape=(12, 14), hidden_channels=32, forecast_days=3, kernel_size=3, dilations=(1, 2, 4), dropout=0.1, input_mean=0.0, input_std=1.0):
+        super(PCTCNModel, self).__init__()
+        if input_std <= 0: raise ValueError("input_std must be positive")
+        self.grid_shape = grid_shape
+        self.hidden_channels = hidden_channels
+        self.forecast_days = forecast_days
+        self.kernel_size = kernel_size
+        self.dilations = dilations
+        self.dropout = dropout
+        self.register_buffer("input_mean", torch.tensor(float(input_mean)))
+        self.register_buffer("input_std", torch.tensor(float(input_std)))
+
+        blocks = []
+        in_channels = 1
+
+        for dilation in self.dilations:
+            blocks.append(
+                TemporalBlock(in_channels, hidden_channels, kernel_size, dilation, dropout
+                )
+            )
+            in_channels = hidden_channels
+
+        self.network = nn.Sequential(*blocks)
+        self.readout = nn.Linear(hidden_channels, forecast_days) # hidden_channels --> forecast_days per cell
+    def forward(self, x):
+        batch, days, height, width = x.shape
+        normalized = (x - self.input_mean) / self.input_std
+        sequence = normalized.permute(0, 2, 3, 1)                                  # (batch, height, width, days)
+        sequence = sequence.reshape(batch * height * width, 1, days)               # (batch * cells, 1, days)
+        features = self.network(sequence)                                          # (batch * cells, hidden_channels, days)
+        summary = features[:, :, -1]                                               # last day: (batch * cells, hidden_channels)
+        correction = self.readout(summary).reshape(batch, height, width, self.forecast_days) * self.input_std
+        correction = correction.permute(0, 3, 1, 2)                                # (batch, forecast_days, height, width)
+        persistence = x[:, -1:, :, :].repeat(1, self.forecast_days, 1, 1)
+        return persistence + correction
+
 def build_model(model_type: str, *, hidden_channels=32, input_mean=0.0, input_std=1.0, kernel_size=3, dilations=(1, 2, 4), dropout=0.1) -> nn.Module:
     if model_type == "persistence": return PersistenceModel()
     if model_type == "small_cnn":
@@ -146,4 +184,6 @@ def build_model(model_type: str, *, hidden_channels=32, input_mean=0.0, input_st
         return LSTM_CNN(hidden_size=hidden_channels, input_mean=input_mean, input_std=input_std)
     if model_type == "tcn":
         return TCNModel(grid_shape=(12,14), hidden_channels=hidden_channels, kernel_size=kernel_size, dilations=tuple(dilations), dropout=dropout, input_mean=input_mean, input_std=input_std)
+    if model_type == "pctcn":
+        return PCTCNModel(grid_shape=(12,14), hidden_channels=hidden_channels, kernel_size=kernel_size, dilations=tuple(dilations), dropout=dropout, input_mean=input_mean, input_std=input_std)
     raise ValueError(f"Unknown model type: {model_type}")
