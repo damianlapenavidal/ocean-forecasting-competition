@@ -1,0 +1,17 @@
+data:
+  train_file: data/train.npz
+  validation_file: data/validation.npz
+model:
+  type: tcn
+  kernel_size: 2
+  dilations: [1, 2, 4, 8]
+  dropout: 0.1
+  hidden_channels: 64
+output_dir: outputs/tcn_control
+epochs: 75
+num_workers: 0
+device: auto
+weight_decay: 1.0e-05
+learning_rate: 0.0001
+batch_size: 16
+seed: 446

@@ -82,15 +82,39 @@ def choose_device(requested):
     return torch.device(requested)
 
 
-def evaluate(model, loader, mask, device):
+def evaluate(model, loader, mask, device, by_day=False):
     model.eval()
     predictions, targets = [], []
     with torch.no_grad():
         for x, y in loader:
             predictions.append(model(x.to(device)).cpu())
             targets.append(y)
-    return float(rmse(torch.cat(predictions), torch.cat(targets), mask))
+    predictions, targets = torch.cat(predictions), torch.cat(targets)
+    score = float(rmse(predictions, targets, mask))
+    if not by_day:
+        return score
+    day_mse = ((predictions - targets) ** 2)[:, :, mask.bool()].mean(dim=(0, 2)) # the 3 values rmse() averages
+    return score, [float(v) for v in day_mse.sqrt()]
 
+def make_optimizer(config, params):
+    name = config.get("optimizer", "adam").lower()
+    lr, wd = float(config.get("learning_rate", 1e-3)), float(config.get("weight_decay", 0.0))
+    if name == "adam":
+        return torch.optim.Adam(params, lr=lr, weight_decay=wd)
+    if name == "adamw":
+        return torch.optim.AdamW(params, lr=lr, weight_decay=wd)
+    raise ValueError(f"Unknown optimizer: {name}")
+
+def make_scheduler(config, optimizer, epochs):
+    name = config.get("scheduler", "none")
+    if name == "none": return None
+    if name == "plateau":
+        return torch.optim.lr_scheduler.ReduceLROnPlateau(
+            optimizer, mode="min", factor=float(config.get("lr_factor", 0.5)), patience=int(config.get("lr_patience", 5)))
+    if name == "cosine":
+        return torch.optim.lr_scheduler.CosineAnnealingLR(
+            optimizer, T_max=epochs, eta_min=float(config.get("learning_rate", 1e-3)) * 0.01)
+    raise ValueError(f"Unknown scheduler: {name}")
 
 def run_training(config, run_name):
     seed = int(config.get("seed", 444))
@@ -121,21 +145,24 @@ def run_training(config, run_name):
             model_type, model_cfg, input_mean=mean, input_std=std).to(device)
         training_loader = DataLoader(
             training, batch_size=batch_size, shuffle=True, num_workers=int(config.get("num_workers", 0)))
-        optimizer = torch.optim.Adam(model.parameters(), lr=float(config.get(
-            "learning_rate", 1e-3)), weight_decay=float(config.get("weight_decay", 0.0)))
+        
+        optimizer = make_optimizer(config, model.parameters())
         epochs = int(config.get("epochs", 10))
+        scheduler = make_scheduler(config, optimizer, epochs)
+        patience = config.get('early_stopping_patience')    # None = never stop early
+        grad_clip = config.get('grad_clip')        # None = no clipping
         history = []
         best_score = float("inf")
         checkpoint_path = output_dir / "best_model.pt"
-        best_epoch = None
+        best_epoch, best_day_scores = None, None
         with mlflow.start_run(run_name=run_name):
             mlflow.log_params(flatten_dict(config))
             mlflow.log_param("runtime_device", str(device))
+            mask_device = mask.to(device)
             for epoch in range(1, epochs + 1):
                 model.train()
-                total_squared_error = 0.0
+                total_squared_error = torch.zeros((), device=device)  # stays on device: no CPU sync every batch
                 total_values = 0
-                mask_device = mask.to(device)
                 for x, y in training_loader:
                     x, y = x.to(device), y.to(device)
                     optimizer.zero_grad()
@@ -144,25 +171,39 @@ def run_training(config, run_name):
                              y[:, :, mask_device]) ** 2
                     loss = error.mean()
                     loss.backward()
+                    if grad_clip:
+                        torch.nn.utils.clip_grad_norm_(model.parameters(), grad_clip)
                     optimizer.step()
-                    total_squared_error += float(error.detach().sum().cpu())
+                    total_squared_error += error.detach().sum()
                     total_values += error.numel()
-                train_rmse = (total_squared_error / total_values) ** 0.5
-                validation_score = evaluate(
-                    model, validation_loader, mask, device)
+                train_rmse = (float(total_squared_error) / total_values) ** 0.5
+                validation_score, day_scores = evaluate(
+                    model, validation_loader, mask, device, by_day=True)
+                current_lr = optimizer.param_groups[0]['lr']
+                if isinstance(scheduler, torch.optim.lr_scheduler.ReduceLROnPlateau):
+                    scheduler.step(validation_score)
+                elif scheduler is not None:
+                    scheduler.step()
                 mlflow.log_metrics({
                     "training_rmse_c": train_rmse,
                     "validation_mean_rmse_c": validation_score,
+                    **{f"validation_day{d}_rmse_c": s for d, s in enumerate(day_scores, start=1)},
+                    "learning_rate": current_lr,
                 }, step=epoch)
-                history.append({"epoch": epoch, "training_rmse_c": train_rmse,
-                               "validation_mean_rmse_c": validation_score})
-                print(
-                    f"Epoch {epoch:02d}: training RMSE {train_rmse:.4f} C; validation mean RMSE {validation_score:.4f} C")
+                history.append({"epoch": epoch, "training_rmse_c": train_rmse, "validation_mean_rmse_c": validation_score,
+                                "validation_day_rmse_c": day_scores, "learning_rate": current_lr})
+                print(f"Epoch {epoch:02d}: training RMSE {train_rmse:.4f} C; validation mean RMSE {validation_score:.4f} C "
+                      f"(days {' / '.join(f'{s:.4f}' for s in day_scores)}); lr {current_lr:.1e}")
                 if validation_score < best_score:
-                    best_score = validation_score
-                    best_epoch = epoch
+                    best_score, best_epoch, best_day_scores = validation_score, epoch, day_scores
                     torch.save({"model_type": model_type, "model_config": model_cfg, "input_mean": mean, "input_std": std,
-                               "model_state_dict": model.state_dict(), "validation_mean_rmse_c": best_score}, checkpoint_path)
+                                "model_state_dict": model.state_dict(), "validation_mean_rmse_c": best_score,
+                                "epoch": epoch}, checkpoint_path)
+                elif patience is not None and epoch - best_epoch >= int(patience):
+                    print(f"Early stopping at epoch {epoch}: no improvement since epoch {best_epoch}")
+                    break
+            mlflow.log_param("stopped_epoch", epoch)
+            mlflow.log_metrics({f"best_validation_day{d}_rmse_c": s for d, s in enumerate(best_day_scores, start=1)})
             history_path = output_dir / "history.json"
             history_path.write_text(json.dumps(
                 history, indent=2) + "\n", encoding="utf-8")
