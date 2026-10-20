@@ -20,7 +20,7 @@
 
 ### **Runtime**
 
-##### Local OS, CPU, Python venv (`requirements.txt`): 48.1896 ms
+##### Local OS, CPU, Python venv (`requirements.txt`)
 
 ### **Result**
 
@@ -60,7 +60,7 @@ Persistence error grows with lead time and peaks in winter, so we will test a re
 
 ### **Runtime**
 
-##### CPU
+##### Local OS, CPU, Python venv (`requirements.txt`)
 
 ### **Result**
 
@@ -100,7 +100,7 @@ The next models to evaluate are an LSTM, which captures temporal dependencies, a
 
 ### **Runtime**
 
-##### CPU
+##### Local OS, CPU, Python venv (`requirements.txt`)
 
 ### **Result**
 
@@ -136,7 +136,7 @@ Tuning each hyperparameter made small differences while training the model. Howe
 
 ### **Runtime**
 
-##### CPU
+##### Local OS, CPU, Python venv (`requirements.txt`)
 
 ### **Result**
 
@@ -173,7 +173,7 @@ Tuning the model made no improvement to its performance as of yet and the next p
 
 ### **Runtime**
 
-##### CPU
+##### Local OS, CPU, Python venv (`requirements.txt`)
 
 ### **Result**
 
@@ -206,11 +206,15 @@ Hyperparameter tuning was worthwhile, and learning rate mattered most. With Adam
 
 ### **Metric**
 
-##### Validation mean RMSE: 0.2763 ºC (trial 06: AdamW, plateau, lr 1e-4, wd 1e-2). Days 1/2/3: 0.1567 / 0.2851 / 0.3872. Control: 0.2780 ºC
+##### Validation mean RMSE: 0.2763 ºC (trial 06: AdamW, plateau, lr 1e-4, wd 1e-2). 
+
+##### Days 1/2/3: 0.1567 / 0.2851 / 0.3872. 
+
+##### Control: 0.2780 ºC
 
 ### **Runtime**
 
-##### MPS, ~2-3 min per trial (early stopping at epoch 30-41)
+##### MPS (MacOS GPU)
 
 ### **Result**
 
@@ -236,7 +240,7 @@ Next: a spatiotemporal model (seasonal features were skipped to keep inputs to X
 
 ### **Git commit**
 
-##### <hash>
+##### 67418477b3924e486e187bec597223eb13786ccd
 
 ### **Configuration**
 
@@ -250,11 +254,15 @@ Next: a spatiotemporal model (seasonal features were skipped to keep inputs to X
 
 ### **Metric**
 
-##### Validation mean RMSE: 0.2747 ºC (lr 2e-3, hidden 32). Days 1/2/3: 0.1495 / 0.2836 / 0.3911. Flattened TCN: 0.2763 ºC (0.1567 / 0.2851 / 0.3872)
+##### Validation mean RMSE: 0.2747 ºC (lr 2e-3, hidden 32). 
+
+##### Days 1/2/3: 0.1495 / 0.2836 / 0.3911. 
+
+##### Flattened TCN: 0.2763 ºC (0.1567 / 0.2851 / 0.3872)
 
 ### **Runtime**
 
-##### MPS, batch 64: 4.6 s/epoch (hidden 32, 27.5k params), 8.3 s/epoch (hidden 64, 108k params); 3-7 min per trial. CPU was not usable (~430 s/epoch at batch 16)
+##### MPS (MacOS GPU)
 
 ### **Result**
 
@@ -274,6 +282,6 @@ Hidden 64 was no better at any LR and was worse at 3e-3 (0.2871), and training R
 Best epochs came later (25-47) than for the flattened TCN (15), as expected with fewer, shared weights.
 Overall the spatial model ties the flattened TCN (0.2747 vs 0.2763, within epoch-to-epoch noise of ~0.01), but the errors are distributed differently: it has the best day 1 of any model (0.1495 vs 0.1567) and a worse day 3 (0.3911 vs 0.3872). The likely reason: local structure drives the next day, while large-scale patterns that the flattened model sees across the whole box matter more at day 3.
 
-Ensemble check on validation (no new training): a 50/50 average of the flattened TCN and the spatial TCN gives 0.2681 ºC (days 0.1479 / 0.2766 / 0.3799). Every lead day beats both single models. The two models' errors have a correlation of 0.90, so averaging cancels part of each one's error. Weights from 0.4 to 0.6 are all within 0.0005, so we keep a plain 50/50 average instead of tuning the weight on validation.
-Next: build the ensemble with 2-3 seeds per model (mean ± std per model, then the averaged submission), then try jitter augmentation if time allows.
+Next: build the ensemble with 2-3 seeds per model (mean ± std per model, then the averaged submission), then try jitter augmentation.
 ```
+
