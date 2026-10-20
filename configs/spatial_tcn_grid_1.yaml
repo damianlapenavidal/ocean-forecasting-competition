@@ -1,0 +1,23 @@
+data:
+  train_file: data/train.npz
+  validation_file: data/validation.npz
+model:
+  type: spatial_tcn
+  hidden_channels: 32
+  kernel_size: 2
+  dilations: [1, 2, 4, 8]
+  dropout: 0.1
+output_dir: outputs/spatial_tcn_grid
+epochs: 100
+batch_size: 64
+seed: 446
+device: mps
+num_workers: 0
+optimizer: adamw
+scheduler: plateau
+weight_decay: 0.01
+early_stopping_patience: 15
+grad_clip: 1.0
+
+grid_search:          # 3 trials, ~3-8 min each on MPS
+  learning_rate: [0.0001, 0.0003, 0.001]

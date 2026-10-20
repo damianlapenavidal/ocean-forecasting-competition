@@ -142,7 +142,7 @@ def run_training(config, run_name):
             raise ValueError("Training and validation masks do not match")
         mean, std = training.input_statistics()
         model = build_model_from_config(
-            model_type, model_cfg, input_mean=mean, input_std=std).to(device)
+            model_type, model_cfg, input_mean=mean, input_std=std, mask=training.mask).to(device)
         training_loader = DataLoader(
             training, batch_size=batch_size, shuffle=True, num_workers=int(config.get("num_workers", 0)))
         

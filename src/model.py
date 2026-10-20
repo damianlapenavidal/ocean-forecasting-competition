@@ -137,6 +137,39 @@ class TCNModel(nn.Module):
         persistence = x[:, -1:, :, :].repeat(1, self.forecast_days, 1, 1)
         return persistence + correction                                             # (batch, 3, 12, 14) in Celsius
 
+class SpatialTCN(nn.Module):
+    """(2+1)D model: a per-day Conv2d encoder, a causal TCN shared by every grid cell, and a Conv2d head that predicts corrections to persistence."""
+    def __init__(self, grid_shape=(12, 14), hidden_channels=32, forecast_days=3, kernel_size=2, dilations=(1, 2, 4, 8),
+                 dropout=0.1, mask=None, input_mean=0.0, input_std=1.0):
+        super().__init__()
+        if input_std <= 0: raise ValueError("input_std must be positive")
+        self.forecast_days = forecast_days
+        self.register_buffer("input_mean", torch.tensor(float(input_mean)))
+        self.register_buffer("input_std", torch.tensor(float(input_std)))
+        self.register_buffer("land_mask", torch.ones(grid_shape) if mask is None else torch.as_tensor(mask, dtype=torch.float32))
+        self.encoder = nn.Sequential(
+            nn.Conv2d(2, hidden_channels, 3, padding=1), nn.ReLU(),                          # SST + land/ocean channel
+            nn.Conv2d(hidden_channels, hidden_channels, 3, padding=1), nn.ReLU())
+        self.temporal = nn.Sequential(*[TemporalBlock(hidden_channels, hidden_channels, kernel_size, d, dropout)
+                                        for d in dilations])
+        self.head = nn.Sequential(
+            nn.Conv2d(hidden_channels, hidden_channels, 3, padding=1), nn.ReLU(),
+            nn.Conv2d(hidden_channels, forecast_days, 1))
+        nn.init.zeros_(self.head[-1].weight); nn.init.zeros_(self.head[-1].bias)              # start exactly at persistence
+
+    def forward(self, x):
+        b, t, h, w = x.shape
+        z = ((x - self.input_mean) / self.input_std).reshape(b * t, 1, h, w)                  # every day is its own image
+        z = torch.cat([z, self.land_mask.expand(b * t, 1, h, w)], dim=1)                       # (b*t, 2, h, w)
+        z = self.encoder(z)                                                                     # (b*t, C, h, w)
+        c = z.shape[1]
+        z = z.reshape(b, t, c, h, w).permute(0, 3, 4, 2, 1).reshape(b * h * w, c, t)           # every cell is its own sequence
+        z = self.temporal(z)[:, :, -1]                                                          # last day: (b*h*w, C)
+        z = z.reshape(b, h, w, c).permute(0, 3, 1, 2)                                           # back to a map: (b, C, h, w)
+        correction = self.head(z) * self.input_std                                              # (b, 3, h, w)
+        persistence = x[:, -1:, :, :].repeat(1, self.forecast_days, 1, 1)
+        return persistence + correction
+
 class PositionalEncoding(nn.Module):
     """Adds fixed sine/cosine waves so the encoder knows which day each token is (slides 10-12)."""
     def __init__(self, d_model, max_len=14):
@@ -181,7 +214,7 @@ class TransformerModel(nn.Module):
         return persistence + correction                                                      # (batch, 3, 12, 14)
 
 def build_model(model_type: str, *, hidden_channels=32, input_mean=0.0, input_std=1.0, kernel_size=3, dilations=(1, 2, 4), dropout=0.1,
-                nhead=4, num_layers=2, dim_feedforward=128) -> nn.Module:
+                nhead=4, num_layers=2, dim_feedforward=128, mask=None) -> nn.Module:
     if model_type == "persistence": return PersistenceModel()
     if model_type == "small_cnn":
         return SmallCNN(hidden_channels=hidden_channels, input_mean=input_mean, input_std=input_std)
@@ -194,9 +227,12 @@ def build_model(model_type: str, *, hidden_channels=32, input_mean=0.0, input_st
     if model_type == "transformer":
         return TransformerModel(grid_shape=(12, 14), hidden_channels=hidden_channels, nhead=nhead, num_layers=num_layers,
                                 dim_feedforward=dim_feedforward, dropout=dropout, input_mean=input_mean, input_std=input_std)
+    if model_type == "spatial_tcn":
+        return SpatialTCN(grid_shape=(12, 14), hidden_channels=hidden_channels, kernel_size=kernel_size,
+                          dilations=tuple(dilations), dropout=dropout, mask=mask, input_mean=input_mean, input_std=input_std)
     raise ValueError(f"Unknown model type: {model_type}")
 
-def build_model_from_config(model_type: str, model_cfg: dict, *, input_mean=0.0, input_std=1.0) -> nn.Module:
+def build_model_from_config(model_type, model_cfg, *, input_mean=0.0, input_std=1.0, mask=None) -> nn.Module:
     """Build a model from the `model:` section of a config (or a checkpoint's model_config)."""
     return build_model(
         model_type,
@@ -208,4 +244,5 @@ def build_model_from_config(model_type: str, model_cfg: dict, *, input_mean=0.0,
         num_layers=int(model_cfg.get("num_layers", 2)),
         dim_feedforward=int(model_cfg.get("dim_feedforward", 128)),
         input_mean=input_mean, input_std=input_std,
+        mask=mask,
     )

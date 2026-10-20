@@ -7,7 +7,7 @@ import torch
 
 from src.dataset import SSTDataset
 from src.evaluate import rmse
-from src.model import PersistenceModel, SmallCNN
+from src.model import PersistenceModel, SmallCNN, SpatialTCN
 
 
 class StarterTests(unittest.TestCase):
@@ -35,6 +35,13 @@ class StarterTests(unittest.TestCase):
         mask = torch.ones(3, 4, dtype=torch.bool)
         mask[0, 0] = False
         self.assertAlmostEqual(float(rmse(prediction, target, mask).detach()), 0.0)
+
+    def test_spatial_tcn_starts_at_persistence(self):
+        X = torch.randn(2, 14, 12, 14) + 25.0
+        prediction = SpatialTCN(hidden_channels=8, input_mean=25.0, input_std=1.0)(X)
+        self.assertEqual(tuple(prediction.shape), (2, 3, 12, 14))
+        torch.testing.assert_close(prediction, X[:, -1:].repeat(1, 3, 1, 1))
+
 
 
 if __name__ == "__main__":
