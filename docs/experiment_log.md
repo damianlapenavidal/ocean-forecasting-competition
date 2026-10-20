@@ -285,3 +285,48 @@ Overall the spatial model ties the flattened TCN (0.2747 vs 0.2763, within epoch
 Next: build the ensemble with 2-3 seeds per model (mean ± std per model, then the averaged submission), then try jitter augmentation.
 ```
 
+# **Experiment: Ensemble (3 flattened TCN + 3 spatial TCN seeds)**
+
+### **Git commit**
+
+##### b529584db1256ba3d136c0a0b7f00dac4bcdfdc2
+
+### **Configuration**
+
+##### configs/tcn_seeds.yaml, configs/spatial_tcn_seeds.yaml (+ seed 446 runs: outputs/tcn_optim_grid_1/trial_06, outputs/spatial_tcn_grid_2/trial_03). Averaged with `src.predict --checkpoint <6 checkpoints>`
+
+### **Data**
+
+##### Training: data/train.npz
+
+##### Validating: data/validation.npz
+
+### **Metric**
+
+##### Validation mean RMSE: 0.2685 ºC. Days 1/2/3: 0.1474 / 0.2770 / 0.3811. Single models (3 seeds): flattened TCN 0.2777 ± 0.0013, spatial TCN 0.2782 ± 0.0031
+
+### **Runtime**
+
+##### MPS (MacOS GPU)
+
+### **Result**
+
+##### **0.27419** (Kaggle)
+
+### **Conclusion**
+
+```
+Hypothesis: the flattened and spatial TCNs make different errors (flattened is better on day 3, spatial on day 1), so averaging their predictions should beat both. Extra seeds should average out the run-to-run noise.
+Method: retrained both finalists with seeds 444 and 445 (configs unchanged). Ensemble = mean of the 3 seeds within each model type, then a 50/50 average of the two types. Equal weights, not tuned on validation.
+
+Seed spread: flattened 0.2763 / 0.2788 / 0.2781 (0.2777 ± 0.0013); spatial 0.2747 / 0.2805 / 0.2794 (0.2782 ± 0.0031).
+The seed spread is bigger than the 0.0016 gap we saw on seed 446, so the two architectures tie (means 0.2777 vs 0.2782). "Spatial beats flattened" was seed luck.
+Seed 446 was the best seed for both models because every setting was chosen by its seed-446 score (selection bias). The honest single-model score is ~0.278.
+
+Seed averaging alone: flattened x3 0.2738, spatial x3 0.2743 (about -0.004 each vs the mean single run).
+Mixing architectures: all six 0.2685, a further -0.005, and better than the best single run on every lead day (day 1 0.1474 vs 0.1495, day 2 0.2770 vs 0.2836, day 3 0.3811 vs 0.3872).
+All 9 one-flattened + one-spatial pairs score 0.2705 ± 0.0013 (range 0.2681-0.2718). The 0.2681 pair from the first check was the luckiest (both seed 446). The six-model ensemble beats 8 of the 9 pairs without depending on lucky seeds.
+
+Kaggle public: 0.27419, the best so far (previous best: TCN 0.28150, -2.6%). Validation-to-Kaggle gap +0.0057, within the noise of a 30% public split.
+Next: jitter augmentation (Step 4) on both finalists, re-ensembled the same way.
+```
