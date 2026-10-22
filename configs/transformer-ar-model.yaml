@@ -1,0 +1,15 @@
+data:
+  train_file: data/train.npz
+  validation_file: data/validation.npz
+model:
+  type: transformer_ar_change
+  hidden_channels: 16
+output_dir: outputs/transformer_ar
+batch_size: 64
+epochs: 100
+scheduler: OneCycleLR
+learning_rate: 0.0003
+weight_decay: 0.00001
+num_workers: 0
+device: auto
+seed: 444

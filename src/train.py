@@ -86,7 +86,6 @@ def evaluate(model, loader, mask, device):
             targets.append(y)
     return float(rmse(torch.cat(predictions), torch.cat(targets), mask))
 
-
 def run_training(config, run_name):
     seed = int(config.get("seed", 444))
     random.seed(seed)
@@ -101,6 +100,11 @@ def run_training(config, run_name):
         validation, batch_size=batch_size, shuffle=False)
     mask = torch.from_numpy(validation.mask)
     output_dir = Path(config.get("output_dir", f"outputs/{model_type}"))
+    # Refuse to silently replace an earlier run's checkpoint: a new run saves best_model.pt after its first epoch
+    resuming = config.get("resume", False) and (output_dir / "last_checkpoint.pt").exists()
+    if model_type != "persistence" and (output_dir / "best_model.pt").exists() and not resuming and not config.get("overwrite", False):
+        raise FileExistsError(f"{output_dir} already holds a best_model.pt from an earlier run. Use a new output_dir, "
+                              "set resume: true to continue that run, or set overwrite: true to replace it")
     output_dir.mkdir(parents=True, exist_ok=True)
 
     if model_type == "persistence":
@@ -116,17 +120,57 @@ def run_training(config, run_name):
             "hidden_channels", 32)), input_mean=mean, input_std=std).to(device)
         training_loader = DataLoader(
             training, batch_size=batch_size, shuffle=True, num_workers=int(config.get("num_workers", 0)))
-        optimizer = torch.optim.Adam(model.parameters(), lr=float(config.get(
-            "learning_rate", 1e-3)), weight_decay=float(config.get("weight_decay", 0.0)))
+        optimizer_name = config.get("optimizer", "adam")
+        learning_rate = float(config.get("learning_rate", 1e-3))
+        weight_decay = float(config.get("weight_decay", 0.0))
+        if optimizer_name == "adam":
+            optimizer = torch.optim.Adam(model.parameters(), lr=learning_rate, weight_decay=weight_decay)
+        elif optimizer_name == "rmsprop":
+            optimizer = torch.optim.RMSprop(model.parameters(), lr=learning_rate, weight_decay=weight_decay,
+            alpha=float(config.get("alpha", 0.99)), eps=float(config.get("eps", 1e-8)),
+            momentum=float(config.get("momentum", 0.0)))
+        else:
+            raise ValueError(f"Unknown optimizer: {optimizer_name}")
+
         epochs = int(config.get("epochs", 10))
+        scheduler = None
+        if config.get("scheduler") == "OneCycleLR":
+            scheduler = torch.optim.lr_scheduler.OneCycleLR(
+                optimizer,
+                max_lr=float(config.get("max_lr", learning_rate)),          # peak learning rate
+                epochs=epochs, steps_per_epoch=len(training_loader),        # one step per batch
+                pct_start=float(config.get("pct_start", 0.3)),              # fraction of the cycle spent increasing
+                anneal_strategy=config.get("anneal_strategy", "cos"),       # 'cos' or 'linear'
+                cycle_momentum=bool(config.get("cycle_momentum", False)),   # False keeps the optimizer's own momentum
+            )
+        elif config.get("scheduler"):
+            raise ValueError(f"Unknown scheduler: {config['scheduler']}")
+
         history = []
         best_score = float("inf")
         checkpoint_path = output_dir / "best_model.pt"
         best_epoch = None
+        if config.get("init_from"):   # start a new run from saved weights, e.g. a previous best_model.pt
+            init_path = Path(config["init_from"])
+            if init_path.resolve() == checkpoint_path.resolve():
+                raise ValueError("init_from points at this run's own best_model.pt, which training would overwrite; use a new output_dir")
+            state = torch.load(init_path, map_location=device)
+            model.load_state_dict(state["model_state_dict"])
+            print(f"Starting from weights in {init_path}")
+        last_path = output_dir / "last_checkpoint.pt"   # latest state, overwritten every epoch
+        start_epoch = 1
+        if config.get("resume", False) and last_path.exists():
+            state = torch.load(last_path, map_location=device)
+            model.load_state_dict(state["model"])
+            optimizer.load_state_dict(state["optimizer"])
+            best_score, best_epoch, history = state["best_score"], state["best_epoch"], state["history"]
+            start_epoch = state["epoch"] + 1
+            print(f"Resuming from epoch {start_epoch}")
+
         with mlflow.start_run(run_name=run_name):
             mlflow.log_params(flatten_dict(config))
             mlflow.log_param("runtime_device", str(device))
-            for epoch in range(1, epochs + 1):
+            for epoch in range(start_epoch, epochs + 1):
                 model.train()
                 total_squared_error = 0.0
                 total_values = 0
@@ -140,6 +184,8 @@ def run_training(config, run_name):
                     loss = error.mean()
                     loss.backward()
                     optimizer.step()
+                    if scheduler is not None:
+                        scheduler.step()
                     total_squared_error += float(error.detach().sum().cpu())
                     total_values += error.numel()
                 train_rmse = (total_squared_error / total_values) ** 0.5
@@ -158,6 +204,8 @@ def run_training(config, run_name):
                     best_epoch = epoch
                     torch.save({"model_type": model_type, "model_config": model_cfg, "input_mean": mean, "input_std": std,
                                "model_state_dict": model.state_dict(), "validation_mean_rmse_c": best_score}, checkpoint_path)
+                torch.save({"epoch": epoch, "model": model.state_dict(), "optimizer": optimizer.state_dict(),
+                            "best_score": best_score, "best_epoch": best_epoch, "history": history}, last_path)
             history_path = output_dir / "history.json"
             history_path.write_text(json.dumps(
                 history, indent=2) + "\n", encoding="utf-8")

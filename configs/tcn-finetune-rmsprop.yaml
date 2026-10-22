@@ -1,0 +1,19 @@
+data:
+  train_file: data/train.npz
+  validation_file: data/validation.npz
+model:
+  type: tcn
+  hidden_channels: 32
+init_from: outputs/tcn/best_model.pt
+output_dir: outputs/tcn_finetune
+batch_size: 64
+epochs: 100
+optimizer: rmsprop
+learning_rate: 0.000005    # for all optims
+weight_decay: 0.00001   # for adam
+alpha: 0.9   # for rmsprop
+eps: 1e-8   # for rmsprop
+momentum: 0.5
+num_workers: 0
+device: auto
+seed: 444

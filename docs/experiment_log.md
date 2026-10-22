@@ -157,3 +157,35 @@ Tuning the model made no improvement to its performance as of yet and the next p
 
 ```
 
+# **Experiment: TCN-Checkpoint**
+
+### **Git commit**
+
+### **Configuration**
+
+##### configs/tcn.finetune.yaml
+
+### **Data**
+
+##### Training: data/train.npz
+
+##### Validating: data/validation.npz
+
+### **Metric**
+
+##### Validation mean RMSE: 0.2763 ºC
+
+### **Runtime**
+
+##### CPU
+
+### **Result**
+
+### **Conclusion**
+
+```
+The TCN model, as stated previously, was a noticeable improvement over any other model. After implementing and running a checkpoint from our best model with a learning rate of 0.0003, we saw no further improvement. 
+
+Because the model is already tuned, we will continue using checkpoints on our other models and experimenting with time-series data augmentation on our TCN.
+
+```
