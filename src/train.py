@@ -107,6 +107,7 @@ def run_training(config, run_name):
         model = build_model("persistence").to(device)
         score = evaluate(model, validation_loader, mask, device)
         metrics = {"model": model_type, "validation_mean_rmse_c": score}
+        (output_dir / "metrics.json").write_text(json.dumps(metrics, indent=2) + "\n", encoding="utf-8")
     else:
         training = SSTDataset(config["data"]["train_file"])
         if not np.array_equal(training.mask, validation.mask):

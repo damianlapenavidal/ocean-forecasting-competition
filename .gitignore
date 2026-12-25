@@ -46,3 +46,6 @@ mlruns/
 mlruns.dev/
 mlflow.db
 mlartifacts/
+mlflow.db-*
+.env
+.env.*
