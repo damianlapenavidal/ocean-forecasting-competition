@@ -51,8 +51,8 @@ def expand_grid(config):
         # fresh copy so trials never share settings
         trial_config = copy.deepcopy(config)
         for name, value in zip(names, values):
-            if name == "hidden_channels":
-                trial_config["model"]["hidden_channels"] = value
+            if name in {"hidden_channels", "num_layers", "nhead", "dim_feedforward", "dropout"}:
+                trial_config["model"][name] = value
             else:
                 trial_config[name] = value
         trial_config["output_dir"] = str(
@@ -107,6 +107,7 @@ def run_training(config, run_name):
         model = build_model("persistence").to(device)
         score = evaluate(model, validation_loader, mask, device)
         metrics = {"model": model_type, "validation_mean_rmse_c": score}
+        (output_dir / "metrics.json").write_text(json.dumps(metrics, indent=2) + "\n", encoding="utf-8")
     else:
         training = SSTDataset(config["data"]["train_file"])
         if not np.array_equal(training.mask, validation.mask):

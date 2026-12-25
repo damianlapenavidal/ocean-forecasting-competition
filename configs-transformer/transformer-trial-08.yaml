@@ -1,0 +1,16 @@
+data:
+  train_file: data/train.npz
+  validation_file: data/validation.npz
+model:
+  type: transformer
+  hidden_channels: 16
+  nhead: 4
+  num_layers: 2
+  dim_feedforward: 64
+  dropout: 0.2
+batch_size: 32
+epochs: 150
+learning_rate: 0.0001
+weight_decay: 1.0e-06
+seed: 444
+output_dir: outputs/transformer-trial-08-run

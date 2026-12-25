@@ -139,10 +139,6 @@ def build_model(model_type: str, *, hidden_channels=32, input_mean=0.0, input_st
         return LSTMModel(hidden_size=hidden_channels, input_mean=input_mean, input_std=input_std)
     if model_type == "cnn-lstm":
         return LSTM_CNN(hidden_size=hidden_channels, input_mean=input_mean, input_std=input_std)
-    if model_type == "tcn":
-        return TCNModel(grid_shape=(12,14), hidden_channels=hidden_channels, kernel_size=kernel_size, dilations=tuple(dilations), dropout=dropout, input_mean=input_mean, input_std=input_std)
-    if model_type == "pctcn":
-        return PCTCNModel(grid_shape=(12,14), hidden_channels=hidden_channels, kernel_size=kernel_size, dilations=tuple(dilations), dropout=dropout, input_mean=input_mean, input_std=input_std)
     if model_type == "transformer":
         return TransformerModel(grid_shape=(12,14), hidden_channels=hidden_channels, nhead=nhead, num_layers=num_layers, dim_feedforward=dim_feedforward, dropout=dropout, input_mean=input_mean, input_std=input_std)
     raise ValueError(f"Unknown model type: {model_type}")
